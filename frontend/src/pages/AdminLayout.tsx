@@ -37,6 +37,11 @@ export default function AdminLayout() {
     ...(admin ? [{ to: "/admin/scoreboard", label: "Scoreboard" }] : []),
     { to: "/admin/payrolls", label: "Payrolls" },
     ...(admin ? [{ to: "/admin/contractor-pay", label: "Contractor Pay" }] : []),
+    ...(admin
+      ? [{ to: "/admin/my-schedule", label: "Contractor Schedules" }]
+      : session?.role === "contractor"
+        ? [{ to: "/admin/my-schedule", label: "My Schedule" }]
+        : []),
     { to: "/admin/calendar", label: "Calendar" },
     { to: "/admin/resources", label: "Resources" },
     { to: "/admin/profile", label: "Profile" },

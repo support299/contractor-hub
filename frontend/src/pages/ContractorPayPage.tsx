@@ -248,6 +248,10 @@ export default function ContractorPayPage() {
                     <TableHead className="text-right">Adjustments</TableHead>
                     <TableHead className="text-right">Deductions</TableHead>
                     <TableHead className="text-right">Total</TableHead>
+                    <TableHead className="text-right" title="Clocked job time in Jobber">Hours</TableHead>
+                    <TableHead className="text-right" title="Pay + tips + adjustments, before deductions, ÷ hours">
+                      Avg / hour
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -262,11 +266,13 @@ export default function ContractorPayPage() {
                         <TableCell className="text-right">{money(c.adjustments)}</TableCell>
                         <TableCell className="text-right">{money(c.deductions)}</TableCell>
                         <TableCell className="text-right font-semibold">{money(c.total)}</TableCell>
+                        <TableCell className="text-right">{c.hours && Number(c.hours) > 0 ? Number(c.hours) : "—"}</TableCell>
+                        <TableCell className="text-right">{c.hourly_rate ? `${money(c.hourly_rate)}/h` : "—"}</TableCell>
                       </TableRow>
                     ))}
                   {data.summary.by_contractor.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={7} className="text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={9} className="text-center text-sm text-muted-foreground">
                         No contractor visits this week.
                       </TableCell>
                     </TableRow>

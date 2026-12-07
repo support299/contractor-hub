@@ -14,7 +14,7 @@ from django.utils.html import escape
 
 from hub.models import HubPayEmail, HubPayWeek, HubUser
 from hub.services import contractor_pay as pay
-from hub.services import ghl
+from hub.services import contractor_hours, ghl
 
 ZERO = Decimal("0")
 
@@ -70,10 +70,19 @@ def statement(rows: list[dict]) -> dict:
     for line in lines:
         line["total"] = line["pay"] + line["tip"]
     total = sum((Decimal(r["amount_paid"]) for r in rows), ZERO)
-    return {"lines": lines, "adjustments": adjustments, "deductions": deductions, "total": total}
+    earned = sum((l["total"] for l in lines), ZERO) + sum((a["amount"] for a in adjustments), ZERO)
+    return {
+        "lines": lines,
+        "adjustments": adjustments,
+        "deductions": deductions,
+        "total": total,
+        "earned": earned,  # before deductions, for the average hourly rate
+        "hours": ZERO,
+    }
 
 
 def _render(name: str, ws: date, st: dict) -> tuple[str, str, str]:
+    rate = contractor_hours.hourly_rate(st["earned"], st["hours"])
     subject = f"Your pay for {_range(ws)}: {money(st['total'])}"
     first = (name or "").split(" ")[0] or "there"
     td = 'style="padding:6px 10px;border-bottom:1px solid #eee"'
@@ -124,7 +133,15 @@ def _render(name: str, ws: date, st: dict) -> tuple[str, str, str]:
         f"<p>Here is your pay for <strong>{_range(ws)}</strong>.</p>"
         f'<h3 style="margin:20px 0 6px;font-size:15px">Visits</h3>{visits_html}{other_html}'
         f'<p style="font-size:16px;margin-top:20px"><strong>Total: {money(st["total"])}</strong></p>'
-        "<p>If anything looks wrong, just reply to this email.</p>"
+        + (
+            f'<p>Hours worked: <strong>{contractor_hours.fmt_hours(st["hours"])}</strong>'
+            f' · Average hourly rate: <strong>{money(rate)}/h</strong>'
+            '<br><span style="color:#666;font-size:12px">Pay, tips and adjustments before deductions,'
+            " divided by your clocked job hours in Jobber.</span></p>"
+            if rate is not None
+            else ""
+        )
+        + "<p>If anything looks wrong, just reply to this email.</p>"
         "<p>Thank you,<br>Clean on the Go</p></div>"
     )
 
@@ -132,6 +149,8 @@ def _render(name: str, ws: date, st: dict) -> tuple[str, str, str]:
     text += [f"{_day(l['date'])}  {l['client']}  {money(l['total'])}" for l in st["lines"]]
     text += [f"{day}  {what}  {money(amt)}" for day, what, amt in extra]
     text += ["", f"Total: {money(st['total'])}"]
+    if rate is not None:
+        text += [f"Hours worked: {contractor_hours.fmt_hours(st['hours'])}  Average hourly rate: {money(rate)}/h"]
     return subject, html, "\n".join(text)
 
 
@@ -174,6 +193,9 @@ def build_email(ws: date, contractor: HubUser) -> dict:
     if not rows:
         raise pay.PayError(f"{contractor.name} has no pay this week.")
     st = statement(rows)
+    st["hours"] = contractor_hours.hours_by_contractor(ws, ws + timedelta(days=6), [contractor.id]).get(
+        str(contractor.id), ZERO
+    )
     subject, html, text = _render(contractor.name, ws, st)
     return {
         "to": contractor.email or "",

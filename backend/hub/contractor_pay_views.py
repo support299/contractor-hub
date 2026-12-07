@@ -23,6 +23,7 @@ from .models import (
 )
 from .permissions import CanChangeContractorPay, IsAdminRole, user_can_change_contractor_pay
 from .services import contractor_pay as pay
+from .services import contractor_hours
 from .services import pay_email
 
 MAX_AMOUNT = Decimal("100000")
@@ -84,6 +85,16 @@ class ContractorPayWeekView(_PayView):
         ws = pay.week_start(day)
         we = ws + timedelta(days=6)
         rows = pay.build_rows(ws, we)
+        summary = pay.summarize(rows)
+        hours = contractor_hours.hours_by_contractor(
+            ws, we, [c["contractor_id"] for c in summary["by_contractor"]]
+        )
+        for c in summary["by_contractor"]:
+            h = hours.get(c["contractor_id"], Decimal("0"))
+            earned = Decimal(c["pay"]) + Decimal(c["tips"]) + Decimal(c["adjustments"])
+            rate = contractor_hours.hourly_rate(earned, h)
+            c["hours"] = pay._s(h)
+            c["hourly_rate"] = pay._s(rate) if rate is not None else None
         week = HubPayWeek.objects.select_related("paid_by").filter(week_start=ws).first()
         contractors = HubUser.objects.filter(role=HubUser.Role.CONTRACTOR).order_by("name")
         return Response(
@@ -97,7 +108,7 @@ class ContractorPayWeekView(_PayView):
                 "can_edit": user_can_change_contractor_pay(request.user),
                 "week_over": we < today,
                 "rules": pay.RULES_TEXT,
-                "summary": pay.summarize(rows),
+                "summary": summary,
                 "rows": rows,
                 "contractors": [
                     {

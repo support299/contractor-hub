@@ -5,6 +5,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from . import (
     analytics_views,
     contractor_pay_views,
+    my_schedule_views,
     google_review_views,
     lock_in_views,
     views,
@@ -122,6 +123,7 @@ urlpatterns = [
         contractor_pay_views.ContractorPayMarkPaidView.as_view(),
         name="contractor-pay-mark-paid",
     ),
+    path("my-schedule/", my_schedule_views.MyScheduleView.as_view(), name="my-schedule"),
     path(
         "contractor-pay/weeks/<str:week>/emails/",
         contractor_pay_views.PayEmailsView.as_view(),

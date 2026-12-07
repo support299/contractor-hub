@@ -38,6 +38,8 @@ export type ContractorTotal = {
   deductions: string;
   adjustments: string;
   total: string;
+  hours?: string;
+  hourly_rate?: string | null;
 };
 
 export type PayWeek = {

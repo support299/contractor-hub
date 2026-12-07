@@ -14,6 +14,7 @@ import DashboardPage from "@/pages/DashboardPage";
 import ScoreboardPage from "@/pages/ScoreboardPage";
 import PayrollsPage from "@/pages/PayrollsPage";
 import ContractorPayPage from "@/pages/ContractorPayPage";
+import MySchedulePage from "@/pages/MySchedulePage";
 import CalendarPage from "@/pages/CalendarPage";
 import ResourcesPage from "@/pages/ResourcesPage";
 import DataPage from "@/pages/DataPage";
@@ -55,6 +56,7 @@ export default function App() {
                 <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="payrolls" element={<PayrollsPage />} />
                 <Route path="calendar" element={<CalendarPage />} />
+                <Route path="my-schedule" element={<MySchedulePage />} />
                 <Route path="resources" element={<ResourcesPage />} />
                 <Route path="profile" element={<ProfilePage />} />
                 <Route element={<RequireAdmin />}>
