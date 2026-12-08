@@ -35,6 +35,7 @@ import {
   addRestock,
   deleteClientRule,
   deleteOverride,
+  DEDUCTION_KIND_LABELS,
   deleteRestock,
   fetchClientRules,
   fetchPayEmails,
@@ -49,6 +50,7 @@ import {
   sendPayEmail,
   TYPE_LABELS,
   type ClientRules,
+  type DeductionKind,
   type PayEmailPreview,
   type PayEmails,
   type PayEmailStatus,
@@ -349,13 +351,13 @@ export default function ContractorPayPage() {
                             Change
                           </Button>
                         )}
-                        {editable && r.type === "restock_deduction" && r.deduction_id && (
+                        {editable && r.deduction_id && (
                           <Button
                             size="icon"
                             variant="ghost"
-                            aria-label="Remove restock"
+                            aria-label="Remove deduction"
                             onClick={async () => {
-                              if (!(await ask({ title: "Remove this restock deduction?", confirmLabel: "Remove", destructive: true }))) return;
+                              if (!(await ask({ title: "Remove this deduction?", confirmLabel: "Remove", destructive: true }))) return;
                               try {
                                 await deleteRestock(r.deduction_id!);
                                 load();
@@ -382,7 +384,7 @@ export default function ContractorPayPage() {
             </div>
           </section>
 
-          {editable && <RestockForm data={data} onSaved={load} />}
+          {editable && <DeductionForm data={data} onSaved={load} />}
         </>
       ) : null}
 
@@ -499,76 +501,175 @@ function OverrideDialog({
   );
 }
 
-function RestockForm({ data, onSaved }: { data: PayWeek; onSaved: () => void }) {
+function DeductionForm({ data, onSaved }: { data: PayWeek; onSaved: () => void }) {
   const [contractorId, setContractorId] = useState("");
+  const [kind, setKind] = useState<DeductionKind>("restock");
   const [amount, setAmount] = useState("");
+  const [unit, setUnit] = useState<"day" | "week">("day");
+  const [quantity, setQuantity] = useState("1");
+  const [rate, setRate] = useState("");
   const [date, setDate] = useState(data.week_end);
   const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => setDate(data.week_end), [data.week_end]);
 
+  const rental = kind === "car_rental";
+  const qty = Number(quantity);
+  const maxQty = unit === "day" ? 31 : 5;
+  const qtyOk = Number.isInteger(qty) && qty >= 1 && qty <= maxQty;
+  const rentalTotal = rental && rate && Number(rate) > 0 && Number.isInteger(qty) && qty >= 1 && qty <= (unit === "day" ? 31 : 5)
+    ? (Number(rate) * qty).toFixed(2)
+    : null;
+  const ready = rental
+    ? Boolean(contractorId && rate && Number(rate) > 0 && qtyOk)
+    : Boolean(contractorId && amount && note.trim());
+
   const save = async () => {
+    setSaving(true);
     try {
-      await addRestock({ contractor_id: contractorId, amount, date, note });
-      toast.success("Restock deduction added");
+      await addRestock(
+        rental
+          ? { contractor_id: contractorId, kind, unit, quantity: qty, rate, date, note }
+          : { contractor_id: contractorId, kind, amount, date, note },
+      );
+      toast.success(`${DEDUCTION_KIND_LABELS[kind]} deduction added`);
       setAmount("");
+      setRate("");
+      setQuantity("1");
       setNote("");
       onSaved();
     } catch (err) {
       toast.error(errorText(err, "Could not add it"));
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
     <section className="space-y-2">
-      <h2 className="font-semibold">Add a restock deduction</h2>
-      <div className="rounded-lg border bg-card p-4 grid gap-3 sm:grid-cols-[1fr_8rem_10rem_2fr_auto] items-end">
-        <div className="space-y-1">
-          <Label>Contractor</Label>
-          <Select value={contractorId} onValueChange={setContractorId}>
-            <SelectTrigger>
-              <SelectValue placeholder="Choose" />
-            </SelectTrigger>
-            <SelectContent>
-              {data.contractors
-                .filter((c) => c.status === "active")
-                .map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.name}
+      <h2 className="font-semibold">Add a deduction</h2>
+      <div className="rounded-lg border bg-card p-4 space-y-3">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <Label>Contractor</Label>
+            <Select value={contractorId} onValueChange={setContractorId}>
+              <SelectTrigger>
+                <SelectValue placeholder="Choose" />
+              </SelectTrigger>
+              <SelectContent>
+                {data.contractors
+                  .filter((c) => c.status === "active")
+                  .map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label>Type</Label>
+            <Select value={kind} onValueChange={(v) => setKind(v as DeductionKind)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(DEDUCTION_KIND_LABELS) as DeductionKind[]).map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {DEDUCTION_KIND_LABELS[k]}
                   </SelectItem>
                 ))}
-            </SelectContent>
-          </Select>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="deduction-date">Date</Label>
+            <Input
+              id="deduction-date"
+              type="date"
+              min={data.week_start}
+              max={data.week_end}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </div>
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="restock-amount">Amount</Label>
-          <Input
-            id="restock-amount"
-            type="number"
-            step="0.01"
-            min={0}
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-          />
+
+        <div className="grid gap-3 sm:grid-cols-[repeat(3,minmax(0,1fr))_2fr_auto] items-end">
+          {rental ? (
+            <>
+              <div className="space-y-1">
+                <Label>Rented by</Label>
+                <Select value={unit} onValueChange={(v) => setUnit(v as "day" | "week")}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="day">Day</SelectItem>
+                    <SelectItem value="week">Week</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="rental-qty">{unit === "day" ? "Days" : "Weeks"}</Label>
+                <Input
+                  id="rental-qty"
+                  type="number"
+                  step="1"
+                  min={1}
+                  max={maxQty}
+                  value={quantity}
+                  onChange={(e) => setQuantity(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="rental-rate">Rate per {unit}</Label>
+                <Input
+                  id="rental-rate"
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={rate}
+                  onChange={(e) => setRate(e.target.value)}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="space-y-1 sm:col-span-3">
+              <Label htmlFor="deduction-amount">Amount</Label>
+              <Input
+                id="deduction-amount"
+                type="number"
+                step="0.01"
+                min={0}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            </div>
+          )}
+          <div className="space-y-1">
+            <Label htmlFor="deduction-note">
+              {kind === "restock" ? "What was restocked" : kind === "car_rental" ? "Note (optional)" : "What it's for"}
+            </Label>
+            <Input id="deduction-note" value={note} onChange={(e) => setNote(e.target.value)} />
+          </div>
+          <Button disabled={!ready || saving} onClick={save}>
+            Add
+          </Button>
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="restock-date">Date</Label>
-          <Input
-            id="restock-date"
-            type="date"
-            min={data.week_start}
-            max={data.week_end}
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="restock-note">What was restocked</Label>
-          <Input id="restock-note" value={note} onChange={(e) => setNote(e.target.value)} />
-        </div>
-        <Button disabled={!contractorId || !amount || !note.trim()} onClick={save}>
-          Add
-        </Button>
+        {rental && quantity !== "" && !qtyOk && (
+          <p className="text-sm text-red-600">
+            Enter between 1 and {maxQty} {unit === "day" ? "days" : "weeks"}.
+          </p>
+        )}
+        {rentalTotal && (
+          <p className="text-sm text-muted-foreground">
+            Car rental: {qty} {unit === "day" ? (qty === 1 ? "day" : "days") : qty === 1 ? "week" : "weeks"} × $
+            {Number(rate).toFixed(2)} = <strong className="text-foreground">${rentalTotal}</strong>, taken off this
+            week's pay.
+          </p>
+        )}
       </div>
     </section>
   );

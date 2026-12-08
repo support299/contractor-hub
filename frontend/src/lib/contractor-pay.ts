@@ -2,7 +2,14 @@ import { api } from "./api";
 
 export type PayRow = {
   id: string;
-  type: "pay" | "tip" | "adjustment" | "supplies_deduction" | "restock_deduction";
+  type:
+    | "pay"
+    | "tip"
+    | "adjustment"
+    | "supplies_deduction"
+    | "restock_deduction"
+    | "car_rental_deduction"
+    | "other_deduction";
   date: string;
   week_start: string;
   week_paid: boolean;
@@ -138,12 +145,27 @@ export const saveOverride = (body: {
 export const deleteOverride = (id: string) =>
   api(`/contractor-pay/overrides/${id}/`, { method: "DELETE" });
 
-export const addRestock = (body: {
-  contractor_id: string;
-  amount: string;
-  date: string;
-  note: string;
-}) => api("/contractor-pay/restocks/", { method: "POST", body });
+export type DeductionKind = "restock" | "car_rental" | "other";
+
+export const DEDUCTION_KIND_LABELS: Record<DeductionKind, string> = {
+  restock: "Restock",
+  car_rental: "Car rental",
+  other: "Other",
+};
+
+export const addRestock = (
+  body:
+    | { contractor_id: string; kind: "restock" | "other"; amount: string; date: string; note: string }
+    | {
+        contractor_id: string;
+        kind: "car_rental";
+        unit: "day" | "week";
+        quantity: number;
+        rate: string;
+        date: string;
+        note: string;
+      },
+) => api("/contractor-pay/restocks/", { method: "POST", body });
 
 export const deleteRestock = (id: string) =>
   api(`/contractor-pay/restocks/${id}/`, { method: "DELETE" });
@@ -172,4 +194,6 @@ export const TYPE_LABELS: Record<PayRow["type"], string> = {
   adjustment: "Late adjustment",
   supplies_deduction: "Supplies",
   restock_deduction: "Restock",
+  car_rental_deduction: "Car rental",
+  other_deduction: "Deduction",
 };

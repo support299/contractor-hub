@@ -267,25 +267,58 @@ class PayOverrideDetailView(_PayView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+RENTAL_UNITS = {"day": ("day", "days", 31), "week": ("week", "weeks", 5)}
+
+
+def _rental(data) -> tuple[Decimal, str]:
+    """Car rental: rate × days or weeks. Returns the amount and its description."""
+    unit = str(data.get("unit") or "").strip().lower()
+    if unit not in RENTAL_UNITS:
+        raise pay.PayError("Choose daily or weekly.")
+    one, many, most = RENTAL_UNITS[unit]
+    try:
+        quantity = int(str(data.get("quantity") or "").strip())
+    except ValueError:
+        raise pay.PayError(f"Enter how many {many}.")
+    if not 1 <= quantity <= most:
+        raise pay.PayError(f"Enter between 1 and {most} {many}.")
+    rate = _amount(data.get("rate"), f"Rate per {one}", allow_zero=False)
+    amount = (rate * quantity).quantize(pay.CENT)
+    if amount >= MAX_AMOUNT:
+        raise pay.PayError("That amount is too large.")
+    return amount, f"{quantity} {one if quantity == 1 else many} × ${rate}"
+
+
 class RestocksView(_PayView):
-    """POST {contractor_id, amount, date, note}: a restock deduction for that date's week."""
+    """POST a deduction for that date's week.
+    Restock / other: {contractor_id, kind, amount, date, note} (note required).
+    Car rental: {contractor_id, kind: "car_rental", unit: "day"|"week", quantity, rate, date, note?}."""
 
     def post(self, request):
         data = request.data if isinstance(request.data, dict) else {}
         contractor = _contractor(data.get("contractor_id"))
-        amount = _amount(data.get("amount"), "Amount", allow_zero=False)
+        kind = str(data.get("kind") or HubPayDeduction.Kind.RESTOCK).strip()
+        if kind not in HubPayDeduction.Kind.values:
+            raise pay.PayError("Choose the type of deduction.")
         day = _date(data.get("date"), "Date")
         note = str(data.get("note") or "").strip()
-        if not note:
-            raise pay.PayError("Say what was restocked.")
+        if kind == HubPayDeduction.Kind.CAR_RENTAL:
+            amount, detail = _rental(data)
+            note = f"{detail} · {note}" if note else detail
+        else:
+            amount = _amount(data.get("amount"), "Amount", allow_zero=False)
+            if not note:
+                raise pay.PayError(
+                    "Say what was restocked." if kind == HubPayDeduction.Kind.RESTOCK else "Say what it's for."
+                )
         pay.ensure_week_open(day)
         d = HubPayDeduction.objects.create(
-            contractor=contractor, amount=amount, date=day, note=note, created_by=pay.actor(request)
+            contractor=contractor, kind=kind, amount=amount, date=day, note=note, created_by=pay.actor(request)
         )
         pay.log_change(
             request,
-            "restock.added",
-            {"contractor": contractor.name, "amount": amount, "date": day, "note": note},
+            f"{'restock' if kind == HubPayDeduction.Kind.RESTOCK else 'deduction'}.added",
+            {"contractor": contractor.name, "kind": kind, "amount": amount, "date": day, "note": note},
         )
         return Response({"id": str(d.id)}, status=status.HTTP_201_CREATED)
 
@@ -298,8 +331,8 @@ class RestockDetailView(_PayView):
         pay.ensure_week_open(d.date)
         pay.log_change(
             request,
-            "restock.removed",
-            {"contractor": d.contractor.name, "amount": d.amount, "date": d.date, "note": d.note},
+            f"{'restock' if d.kind == HubPayDeduction.Kind.RESTOCK else 'deduction'}.removed",
+            {"contractor": d.contractor.name, "kind": d.kind, "amount": d.amount, "date": d.date, "note": d.note},
         )
         d.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

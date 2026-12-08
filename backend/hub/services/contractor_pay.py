@@ -52,6 +52,14 @@ RULES_TEXT = (
 )
 
 
+# Row type for each kind of entered deduction (all negative, kept out of wages).
+DEDUCTION_TYPES = {
+    HubPayDeduction.Kind.RESTOCK: "restock_deduction",
+    HubPayDeduction.Kind.CAR_RENTAL: "car_rental_deduction",
+    HubPayDeduction.Kind.OTHER: "other_deduction",
+}
+
+
 class PayError(ValueError):
     """A pay action that isn't allowed (paid week, bad input)."""
 
@@ -304,7 +312,9 @@ def build_rows(from_date: date | None, to_date: date | None) -> list[dict]:
     for d in restocks:
         rows.append(
             {
-                **_deduction_row(f"ded:{d.id}", "restock_deduction", d.contractor, d.date, d.amount, d.note),
+                **_deduction_row(
+                    f"ded:{d.id}", DEDUCTION_TYPES.get(d.kind, "other_deduction"), d.contractor, d.date, d.amount, d.note
+                ),
                 "deduction_id": str(d.id),
             }
         )

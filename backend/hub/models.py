@@ -757,10 +757,17 @@ class HubPayOverride(TimeStampedModel):
 
 
 class HubPayDeduction(TimeStampedModel):
-    """A restock deduction, taken from the pay week its date falls in. (The flat weekly
-    supplies deduction comes from HubUser.supplies_deduction and isn't stored.)"""
+    """A deduction entered by an admin (restock, car rental, other), taken from the pay
+    week its date falls in. (The flat weekly supplies deduction comes from
+    HubUser.supplies_deduction and isn't stored.)"""
+
+    class Kind(models.TextChoices):
+        RESTOCK = "restock", "Restock"
+        CAR_RENTAL = "car_rental", "Car rental"
+        OTHER = "other", "Other"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.RESTOCK)
     contractor = models.ForeignKey(HubUser, on_delete=models.CASCADE, related_name="pay_deductions")
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     date = models.DateField(db_index=True)

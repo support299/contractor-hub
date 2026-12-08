@@ -17,6 +17,12 @@ from hub.services import contractor_pay as pay
 from hub.services import contractor_hours, ghl
 
 ZERO = Decimal("0")
+DEDUCTION_LABELS = {
+    "supplies_deduction": "Supplies",
+    "restock_deduction": "Restock",
+    "car_rental_deduction": "Car rental",
+    "other_deduction": "Deduction",
+}
 
 
 def _day(iso: str) -> str:
@@ -62,7 +68,7 @@ def statement(rows: list[dict]) -> dict:
                 {"date": r["date"], "client": r.get("client_name") or "", "note": r.get("note") or "", "amount": amount}
             )
         else:
-            label = "Supplies" if r["type"] == "supplies_deduction" else "Restock"
+            label = DEDUCTION_LABELS.get(r["type"], "Deduction")
             deductions.append({"date": r["date"], "label": label, "note": r.get("note") or "", "amount": amount})
     lines = sorted(
         (l for l in visits.values() if l["pay"] or l["tip"]), key=lambda l: (l["date"], l["client"])
@@ -109,7 +115,7 @@ def _render(name: str, ws: date, st: dict) -> tuple[str, str, str]:
         what = "Adjustment" + (f": {a['client']}" if a["client"] else "") + (f" ({a['note']})" if a["note"] else "")
         extra.append((_day(a["date"]), what, a["amount"]))
     for d in st["deductions"]:
-        what = d["label"] + (f": {d['note']}" if d["note"] and d["label"] == "Restock" else "")
+        what = d["label"] + (f": {d['note']}" if d["note"] and d["label"] != "Supplies" else "")
         extra.append((_day(d["date"]), what, d["amount"]))
     extra_html = "".join(
         f"<tr><td {td}>{day}</td><td {td} colspan=\"{cols - 2}\">{escape(what)}</td><td {tdr}>{money(amt)}</td></tr>"

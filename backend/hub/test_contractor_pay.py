@@ -119,6 +119,58 @@ class ContractorPayTests(TestCase):
         self.assertIsNone(self.cara.supplies_deduction)
         self.assertEqual(self._rows(type="supplies_deduction"), [])
 
+    def test_car_rental_daily_weekly_and_other_deductions(self, _today):
+        self._visit("V1", [self.cara])
+        url = "/api/contractor-pay/restocks/"
+        base = {"contractor_id": str(self.cara.id), "date": "2026-10-21"}
+        c = _client(self.peter)
+        r = c.post(url, {**base, "kind": "car_rental", "unit": "day", "quantity": 3, "rate": "45"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        r = c.post(url, {**base, "kind": "car_rental", "unit": "week", "quantity": "1", "rate": "200", "note": "Van"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(c.post(url, {**base, "kind": "other", "amount": "5", "note": "Parking"}, format="json").status_code, 201)
+        # Old clients send no kind: still a restock.
+        self.assertEqual(c.post(url, {**base, "amount": "2", "note": "Mops"}, format="json").status_code, 201)
+
+        rows = {(r["type"], r["amount_paid"], r["note"]) for r in self._rows(contractor_name="Cara") if r["type"].endswith("_deduction")}
+        self.assertEqual(
+            rows,
+            {
+                ("supplies_deduction", "-10.00", "Weekly supplies deduction"),
+                ("car_rental_deduction", "-135.00", "3 days × $45.00"),
+                ("car_rental_deduction", "-200.00", "1 week × $200.00 · Van"),
+                ("other_deduction", "-5.00", "Parking"),
+                ("restock_deduction", "-2.00", "Mops"),
+            },
+        )
+        self.assertEqual(pay.summarize(self._rows(contractor_name="Cara"))["by_contractor"][0]["deductions"], "-352.00")
+
+        # Shown by name in the pay email.
+        self.assertEqual(c.post(f"/api/contractor-pay/weeks/{WEEK}/paid/").status_code, 200)
+        self.cara.email = "cara@test.local"
+        self.cara.save()
+        html = c.get(f"/api/contractor-pay/weeks/{WEEK}/emails/{self.cara.id}/").json()["html"]
+        for text in ("Car rental: 3 days × $45.00", "Car rental: 1 week × $200.00 · Van", "Deduction: Parking", "Restock: Mops", "-$135.00"):
+            self.assertIn(text, html)
+
+    def test_car_rental_needs_unit_quantity_and_rate(self, _today):
+        url = "/api/contractor-pay/restocks/"
+        base = {"contractor_id": str(self.cara.id), "date": "2026-10-21", "kind": "car_rental"}
+        c = _client(self.peter)
+        for body in (
+            {"quantity": 2, "rate": "40"},
+            {"unit": "day", "quantity": 0, "rate": "40"},
+            {"unit": "day", "quantity": 40, "rate": "40"},
+            {"unit": "week", "quantity": 1, "rate": "0"},
+            {"unit": "day", "quantity": "two", "rate": "40"},
+        ):
+            self.assertEqual(c.post(url, {**base, **body}, format="json").status_code, 400, body)
+        self.assertEqual(c.post(url, {**base, "kind": "other", "amount": "5"}, format="json").status_code, 400)
+        self.assertEqual(c.post(url, {**base, "kind": "boat", "amount": "5", "note": "x"}, format="json").status_code, 400)
+        self.assertEqual(
+            _client(self.office).post(url, {**base, "unit": "day", "quantity": 1, "rate": "40"}, format="json").status_code, 403
+        )
+
     def test_override_needs_pay_permission_and_is_logged(self, _today):
         v = self._visit("V1", [self.cara])
         body = {"visit_id": str(v.id), "contractor_id": str(self.cara.id), "amount": "80", "reason": "Agreed rate"}
