@@ -49,7 +49,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { isAdminSession } from "@/lib/api";
-import { useSession } from "@/lib/hub-store";
+import { useSession, useUsers } from "@/lib/hub-store";
 
 interface LeaveRequest {
   submission: FormSubmission;
@@ -301,11 +301,15 @@ export default function CalendarPage() {
     });
   }, [submissions, approvals, fields, leaveForm]);
 
+  const users = useUsers();
+  // Everyone on the team (active, not TV display accounts), plus anyone who has a request
+  // (so past staff can still be filtered).
   const allStaff = useMemo(() => {
     const set = new Set<string>();
+    users.forEach((u) => u.status === "active" && u.role !== "display" && u.name && set.add(u.name));
     requests.forEach((r) => r.staff.forEach((n) => n && set.add(n)));
-    return Array.from(set).sort();
-  }, [requests]);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [users, requests]);
 
   const allTypes = useMemo(() => {
     const set = new Set<string>();
@@ -453,7 +457,7 @@ export default function CalendarPage() {
             </h1>
             <Button className="h-8 gap-2 sm:ml-2" size="sm" onClick={() => setSubmitOpen(true)}>
               <FilePlus className="h-4 w-4" />
-              {isAdmin ? "Submit Record" : "Request time off"}
+              {isAdmin ? "Submit Request" : "Request time off"}
             </Button>
           </div>
           <div className="flex items-center gap-1 shrink-0">
