@@ -30,7 +30,13 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { fetchForms, fetchSubmissions, type HubForm, type FormSubmission } from "@/lib/forms-store";
+import {
+  fetchForms,
+  fetchSubmissions,
+  getFileSignedUrl,
+  type HubForm,
+  type FormSubmission,
+} from "@/lib/forms-store";
 import {
   fetchGoogleReviewSummary,
   fetchLockInBonuses,
@@ -65,6 +71,7 @@ import {
   isIncidentForm,
   isTipForm,
   summarizeTipsForStaff,
+  type IncidentFile,
   type IncidentItem,
 } from "@/lib/dashboard-metrics";
 
@@ -789,6 +796,74 @@ function formatIncidentWhen(iso: string): string {
   return Number.isNaN(parsed.getTime()) ? "" : format(parsed, "LLL d, y");
 }
 
+const IMAGE_EXT = /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i;
+
+function isImageFile(file: IncidentFile): boolean {
+  return (file.type ?? "").startsWith("image/") || IMAGE_EXT.test(file.name) || IMAGE_EXT.test(file.path);
+}
+
+/** Attached photos as thumbnails (tap to open full size); other files as links. */
+function IncidentFiles({ files }: { files: IncidentFile[] }) {
+  const [urls, setUrls] = useState<Record<string, string | null>>({});
+  // Photos the browser can't show (e.g. iPhone HEIC) or that are missing: show a link instead.
+  const [broken, setBroken] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all(files.map(async (f) => [f.path, await getFileSignedUrl(f.path)] as const)).then((pairs) => {
+      if (!cancelled) setUrls(Object.fromEntries(pairs));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [files]);
+
+  if (files.length === 0) return null;
+  return (
+    <div className="mt-3">
+      <p className="text-xs text-muted-foreground mb-1.5">
+        {files.length === 1 ? "1 attachment" : `${files.length} attachments`}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {files.map((f) => {
+          const url = urls[f.path];
+          if (url === undefined) {
+            return <div key={f.path} className="h-20 w-20 rounded-md border bg-muted animate-pulse" />;
+          }
+          if (!url) {
+            return (
+              <span key={f.path} className="text-xs text-muted-foreground">
+                {f.name} (not available)
+              </span>
+            );
+          }
+          return isImageFile(f) && !broken[f.path] ? (
+            <a key={f.path} href={url} target="_blank" rel="noopener noreferrer" title={f.name}>
+              <img
+                src={url}
+                alt={f.name}
+                loading="lazy"
+                onError={() => setBroken((b) => ({ ...b, [f.path]: true }))}
+                className="h-20 w-20 rounded-md border object-cover hover:opacity-90"
+              />
+            </a>
+          ) : (
+            <a
+              key={f.path}
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs text-emerald-700 hover:underline break-all"
+            >
+              {f.name}
+            </a>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function IncidentRow({ item }: { item: IncidentItem }) {
   const whenLabel = item.when ? formatIncidentWhen(item.when) : "";
   return (
@@ -809,6 +884,7 @@ function IncidentRow({ item }: { item: IncidentItem }) {
           ))}
         </dl>
       ) : null}
+      <IncidentFiles files={item.files} />
     </li>
   );
 }

@@ -37,13 +37,34 @@ export const DAMAGED_FORM_SLUGS = [
 
 export type IncidentKind = "complaint" | "damaged";
 
+export type IncidentFile = { path: string; name: string; size?: number; type?: string };
+
 export type IncidentItem = {
   id: string;
   kind: IncidentKind;
   title: string;
   details: { label: string; value: string }[];
   when: string;
+  /** Photos and files attached to the form (so staff can see them). */
+  files: IncidentFile[];
 };
+
+function filesIn(value: unknown): IncidentFile[] {
+  const list = Array.isArray(value) ? value : value ? [value] : [];
+  return list.flatMap((v) => {
+    if (!v || typeof v !== "object") return [];
+    const f = v as Record<string, unknown>;
+    if (typeof f.path !== "string" || !f.path) return [];
+    return [
+      {
+        path: f.path,
+        name: typeof f.name === "string" && f.name ? f.name : f.path.split("/").pop() || "File",
+        size: typeof f.size === "number" ? f.size : undefined,
+        type: typeof f.type === "string" ? f.type : undefined,
+      },
+    ];
+  });
+}
 
 export type FeedbackItem = {
   id: string;
@@ -447,13 +468,17 @@ export function collectIncidents(
       const kind = classifyIncident(form);
       if (!kind) continue;
       const details: { label: string; value: string }[] = [];
+      const files: IncidentFile[] = [];
       for (const field of incidentFields(form)) {
+        if (field.type === "file_upload") {
+          files.push(...filesIn(sub.answers[field.id]));
+          continue;
+        }
         if (
           field.type === "headline" ||
           field.type === "subheadline" ||
           field.type === "paragraph" ||
-          field.type === "image" ||
-          field.type === "file_upload"
+          field.type === "image"
         ) {
           continue;
         }
@@ -470,6 +495,7 @@ export function collectIncidents(
         title: titleField?.value || form.name || "Item",
         details: details.slice(0, 6),
         when: incidentWhen(form, sub),
+        files,
       });
     }
   }
