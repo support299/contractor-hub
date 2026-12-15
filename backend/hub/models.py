@@ -844,3 +844,59 @@ class HubPayChangeLog(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+
+class HubRatingCategory(models.Model):
+    """Something people are rated on (Teamwork, Punctuality...). Peter can add more.
+    applies_to lists the rating kinds that ask it: technician, trainee, team_leader, manager."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=80)
+    applies_to = models.JSONField(default=list, blank=True)
+    sort_order = models.PositiveIntegerField(default=0)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["sort_order", "created_at"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class HubRatingConfig(models.Model):
+    """One row: who the manager is and how often each kind of rating can be given."""
+
+    manager = models.ForeignKey(
+        HubUser, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    # {"technician": ["week"], "trainee": ["day"], ...}; values from day/week/month.
+    frequencies = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class HubRating(models.Model):
+    """One person rating another for one period. Anonymous to the person rated;
+    admins (except the person rated) can see the rater."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    rater = models.ForeignKey(HubUser, on_delete=models.CASCADE, related_name="ratings_given")
+    ratee = models.ForeignKey(HubUser, on_delete=models.CASCADE, related_name="ratings_received")
+    kind = models.CharField(max_length=20)
+    period = models.CharField(max_length=10)
+    period_start = models.DateField()
+    # [{"category_id": "...", "name": "Teamwork", "score": 4}, ...]
+    scores = models.JSONField(default=list)
+    comment = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-period_start", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["rater", "ratee", "kind", "period", "period_start"],
+                name="hub_rating_once_per_period",
+            )
+        ]
+        indexes = [models.Index(fields=["ratee", "period_start"])]
