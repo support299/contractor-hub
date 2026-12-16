@@ -399,18 +399,22 @@ function TrendChart({ trend, categories }: { trend: RatingTrendPoint[]; categori
                   contentStyle={{ fontSize: 12, borderRadius: 8 }}
                 />
                 {lines.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
-                {lines.map((name) => (
-                  <Line
-                    key={name}
-                    type="monotone"
-                    dataKey={name}
-                    stroke={name === "Overall" ? "hsl(var(--foreground))" : colourOf(name)}
-                    strokeWidth={2}
-                    dot={{ r: 4, strokeWidth: 2, stroke: "#fff" }}
-                    activeDot={{ r: 6 }}
-                    connectNulls
-                  />
-                ))}
+                {lines.map((name) => {
+                  const colour = name === "Overall" ? "hsl(var(--foreground))" : colourOf(name);
+                  // Straight lines: each point is a real weekly average, nothing in between.
+                  return (
+                    <Line
+                      key={name}
+                      type="linear"
+                      dataKey={name}
+                      stroke={colour}
+                      strokeWidth={2}
+                      dot={{ r: 4, strokeWidth: 2, stroke: "#fff", fill: colour }}
+                      activeDot={{ r: 6, strokeWidth: 2, stroke: "#fff", fill: colour }}
+                      connectNulls
+                    />
+                  );
+                })}
               </LineChart>
             </ResponsiveContainer>
           </div>
