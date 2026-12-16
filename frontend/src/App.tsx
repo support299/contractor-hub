@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { GhlEmailAutoLogin } from "@/components/GhlEmailAutoLogin";
@@ -15,7 +16,6 @@ import ScoreboardPage from "@/pages/ScoreboardPage";
 import PayrollsPage from "@/pages/PayrollsPage";
 import ContractorPayPage from "@/pages/ContractorPayPage";
 import MySchedulePage from "@/pages/MySchedulePage";
-import RatingsPage from "@/pages/RatingsPage";
 import CalendarPage from "@/pages/CalendarPage";
 import ResourcesPage from "@/pages/ResourcesPage";
 import DataPage from "@/pages/DataPage";
@@ -34,6 +34,24 @@ function HomeRedirect() {
   const to = isDisplaySession(getSession()) ? "/tv/scoreboard" : "/admin/dashboard";
   return <Navigate to={`${to}${location.search}`} replace />;
 }
+
+// Loaded only when opened: it brings the chart library, which most pages don't need.
+// After a deploy the old file is gone; a tab opened before it reloads once to get the new one.
+const RatingsPage = lazy(() =>
+  import("@/pages/RatingsPage")
+    .then((m) => {
+      sessionStorage.removeItem("hub-chunk-reload");
+      return m;
+    })
+    .catch((err) => {
+      if (!sessionStorage.getItem("hub-chunk-reload")) {
+        sessionStorage.setItem("hub-chunk-reload", "1");
+        window.location.reload();
+        return new Promise<never>(() => {});
+      }
+      throw err;
+    }),
+);
 
 export default function App() {
   return (
@@ -58,7 +76,14 @@ export default function App() {
                 <Route path="payrolls" element={<PayrollsPage />} />
                 <Route path="calendar" element={<CalendarPage />} />
                 <Route path="my-schedule" element={<MySchedulePage />} />
-                <Route path="ratings" element={<RatingsPage />} />
+                <Route
+                  path="ratings"
+                  element={
+                    <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+                      <RatingsPage />
+                    </Suspense>
+                  }
+                />
                 <Route path="resources" element={<ResourcesPage />} />
                 <Route path="profile" element={<ProfilePage />} />
                 <Route element={<RequireAdmin />}>

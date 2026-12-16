@@ -122,9 +122,11 @@ def send_user_notification_email(
     title: str,
     body: str,
     link: str = "",
+    always: bool = False,
 ) -> None:
-    """Email a Hub user's work address. No-op if missing. Deduped by event_key + email."""
-    if user is None or not wants_email():
+    """Email a Hub user's work address. No-op if missing. Deduped by event_key + email.
+    always=True skips the office alert-channel setting (for emails Peter asked for explicitly)."""
+    if user is None or not (always or wants_email()):
         return
     email = (user.email or "").strip()
     if not email:

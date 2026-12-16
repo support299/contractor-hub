@@ -52,6 +52,14 @@ DEFAULT_CATEGORIES = [
     ("Quality", list(KINDS)),
     ("Resourcefulness", ["team_leader", "manager"]),
 ]
+# Same texts as migration 0024 (Peter edits them in Ratings > Settings).
+STARTER_DESCRIPTIONS = {
+    "Teamwork": "Helps the team, shares the work fairly, communicates clearly and is respectful.",
+    "Punctuality": "Arrives on time, is ready to start, and respects break and finish times.",
+    "Efficiency": "Works at a good pace, stays organised and finishes jobs within the planned time.",
+    "Quality": "The cleaning meets our standards: thorough, detailed and nothing missed.",
+    "Resourcefulness": "Finds solutions when something unexpected happens and handles problems calmly.",
+}
 _HIDDEN_VISITS = ("DELETED", "UNSCHEDULED")
 _OFFICE_WORDS = ("manager", "supervisor")
 
@@ -66,7 +74,9 @@ def ensure_categories() -> None:
         if HubRatingCategory.objects.select_for_update().exists():
             return
         for i, (name, kinds) in enumerate(DEFAULT_CATEGORIES):
-            HubRatingCategory.objects.create(name=name, applies_to=kinds, sort_order=i)
+            HubRatingCategory.objects.create(
+                name=name, applies_to=kinds, sort_order=i, description=STARTER_DESCRIPTIONS.get(name, "")
+            )
 
 
 def get_config() -> HubRatingConfig:
@@ -237,7 +247,9 @@ def todo(me: HubUser, today: date | None = None) -> list[dict]:
                 "note": extra,
                 "current": start == period_start(period, today),
                 "done": (u.id, kind, period, start) in done,
-                "categories": [{"id": str(c.id), "name": c.name} for c in kind_cats],
+                "categories": [
+                    {"id": str(c.id), "name": c.name, "description": c.description} for c in kind_cats
+                ],
             }
         )
 
@@ -366,6 +378,27 @@ def _in_range(qs, start: date, end: date) -> list[HubRating]:
     return [r for r in qs if period_end(r.period, r.period_start) >= start]
 
 
+def trend(ratings, names: dict[str, str]) -> list[dict]:
+    """Average per category for each week (by the week the rated period starts in), oldest first."""
+    weeks: dict[date, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+    for r in ratings:
+        wk = pay.week_start(r.period_start)
+        for s in r.scores or []:
+            weeks[wk][_score_name(s, names)].append(int(s.get("score") or 0))
+    out = []
+    for wk in sorted(weeks):
+        cats = weeks[wk]
+        out.append(
+            {
+                "week_start": wk.isoformat(),
+                "label": f"{wk.strftime('%b')} {wk.day}",
+                "overall": _avg([v for vals in cats.values() for v in vals]),
+                "categories": {n: _avg(v) for n, v in cats.items()},
+            }
+        )
+    return out
+
+
 def results(ratee: HubUser, *, start: date, end: date, kinds=None, show_raters=False) -> dict:
     qs = HubRating.objects.filter(ratee=ratee)
     if kinds:
@@ -379,6 +412,7 @@ def results(ratee: HubUser, *, start: date, end: date, kinds=None, show_raters=F
         "from": start.isoformat(),
         "to": end.isoformat(),
         "summary": summarize(ratings, names),
+        "trend": trend(ratings, names),
         "ratings": [
             {
                 "id": str(r.id),
@@ -434,3 +468,46 @@ def my_trainees(me: HubUser, today: date | None = None) -> list[HubUser]:
             out.append(u)
     out.sort(key=lambda u: u.name.lower())
     return out
+
+
+# ---------- weekly reminder ----------
+
+REMINDER_TYPE = "ratings_reminder"
+RATINGS_PATH = "/admin/ratings"
+
+
+def send_weekly_reminders(today: date | None = None) -> int:
+    """Bell notification + email to every employee with ratings still to do. Never raises
+    for one person; sent once per person per week (safe to run twice)."""
+    from hub.services.notify import event_key_for, notify_user
+    from hub.services.notify_email import send_user_notification_email
+
+    today = today or pay.toronto_today()
+    week = pay.week_start(today)
+    sent = 0
+    for u in HubUser.objects.filter(role=HubUser.Role.EMPLOYEE, status="active").order_by("name"):
+        try:
+            pending = [i for i in todo(u, today) if not i["done"]]
+        except Exception:  # one bad record must not stop the others
+            import logging
+
+            logging.getLogger(__name__).exception("Rating reminder failed for %s", u.id)
+            continue
+        if not pending:
+            continue
+        names = list(dict.fromkeys(i["ratee_name"] for i in pending))
+        who = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+        n = len(pending)
+        title = "Ratings to do this week"
+        body = (
+            f"You have {n} rating{'s' if n != 1 else ''} to do ({who}). "
+            "It only takes a minute: open Ratings in the Employee Hub. Ratings are anonymous."
+        )
+        key = event_key_for(REMINDER_TYPE, u.id, week.isoformat())
+        notify_user(u, type=REMINDER_TYPE, title=title, body=body, link=RATINGS_PATH, event_key=key)
+        # Peter asked for email too, so it doesn't follow the office alert-channel (email/SMS) setting.
+        send_user_notification_email(
+            u, event_key=f"{key}:email", title=title, body=body, link=RATINGS_PATH, always=True
+        )
+        sent += 1
+    return sent

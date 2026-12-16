@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Star } from "lucide-react";
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceArea,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,6 +43,7 @@ import {
   type RatingResults,
   type RatingSettings,
   type RatingTodo,
+  type RatingTrendPoint,
   type RatingsHome,
 } from "@/lib/ratings";
 import { cn } from "@/lib/utils";
@@ -101,6 +113,48 @@ function Stars({
   );
 }
 
+// ---------- Score colours ----------
+// Peter (2026-12-16): yellow between 3 and 4, red at 3 and under; green above.
+type Tone = "good" | "watch" | "low" | "none";
+
+function toneOf(v: string | number | null | undefined): Tone {
+  if (v == null || v === "") return "none";
+  const n = Number(v);
+  if (Number.isNaN(n)) return "none";
+  if (n <= 3) return "low";
+  if (n < 4) return "watch";
+  return "good";
+}
+
+const TONE_LABEL: Record<Tone, string> = { good: "Good", watch: "Could improve", low: "Needs attention", none: "" };
+const TONE_TEXT: Record<Tone, string> = {
+  good: "text-emerald-700",
+  watch: "text-amber-600",
+  low: "text-red-600",
+  none: "text-muted-foreground",
+};
+const TONE_BOX: Record<Tone, string> = {
+  good: "bg-emerald-50 border-emerald-200",
+  watch: "bg-amber-50 border-amber-300",
+  low: "bg-red-50 border-red-200",
+  none: "",
+};
+const TONE_DOT: Record<Tone, string> = {
+  good: "bg-emerald-500",
+  watch: "bg-amber-400",
+  low: "bg-red-500",
+  none: "bg-muted",
+};
+
+function ScoreChip({ name, score }: { name: string; score: number }) {
+  const t = toneOf(score);
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs", TONE_BOX[t])}>
+      {name} <span className={cn("font-semibold", TONE_TEXT[t])}>{score}/5</span>
+    </span>
+  );
+}
+
 // ---------- Rate ----------
 
 function RateCard({ item, onDone }: { item: RatingTodo; onDone: () => void }) {
@@ -154,7 +208,10 @@ function RateCard({ item, onDone }: { item: RatingTodo; onDone: () => void }) {
           <div className="space-y-3">
             {item.categories.map((c) => (
               <div key={c.id} className="flex items-center justify-between gap-4 flex-wrap">
-                <span className="text-sm font-medium">{c.name}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">{c.name}</p>
+                  {c.description && <p className="text-xs text-muted-foreground">{c.description}</p>}
+                </div>
                 <Stars value={scores[c.id] ?? 0} onChange={(n) => setScores((s) => ({ ...s, [c.id]: n }))} />
               </div>
             ))}
@@ -231,25 +288,33 @@ function ResultsView({ data, emptyText }: { data: RatingResults; emptyText: stri
   return (
     <div className="space-y-5">
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
-        <Card>
+        <Card className={cn("border", TONE_BOX[toneOf(s.overall)])}>
           <CardContent className="pt-4">
             <p className="text-xs text-muted-foreground">Overall</p>
-            <p className="text-2xl font-bold">{s.overall ?? "—"}</p>
+            <p className={cn("text-2xl font-bold", TONE_TEXT[toneOf(s.overall)])}>{s.overall ?? "—"}</p>
             <p className="text-xs text-muted-foreground">
               {s.count} rating{s.count === 1 ? "" : "s"}
             </p>
           </CardContent>
         </Card>
-        {s.categories.map((c) => (
-          <Card key={c.name}>
-            <CardContent className="pt-4 space-y-1">
-              <p className="text-xs text-muted-foreground">{c.name}</p>
-              <p className="text-xl font-bold">{c.average ?? "—"}</p>
-              <Stars value={Number(c.average ?? 0)} size="h-4 w-4" />
-            </CardContent>
-          </Card>
-        ))}
+        {s.categories.map((c) => {
+          const t = toneOf(c.average);
+          return (
+            <Card key={c.name} className={cn("border", TONE_BOX[t])}>
+              <CardContent className="pt-4 space-y-1">
+                <p className="text-xs text-muted-foreground">{c.name}</p>
+                <p className={cn("text-xl font-bold", TONE_TEXT[t])}>{c.average ?? "—"}</p>
+                <Stars value={Number(c.average ?? 0)} size="h-4 w-4" />
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <span className={cn("h-2 w-2 rounded-full", TONE_DOT[t])} />
+                  {TONE_LABEL[t]}
+                </p>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
+      <TrendChart trend={data.trend} categories={s.categories.map((c) => c.name)} />
       <div className="space-y-2">
         {data.ratings.map((r) => (
           <div key={r.id} className="rounded-lg border p-3 space-y-1">
@@ -259,14 +324,99 @@ function ResultsView({ data, emptyText }: { data: RatingResults; emptyText: stri
               </span>
               {r.rater_name && <span className="text-muted-foreground">by {r.rater_name}</span>}
             </div>
-            <p className="text-sm text-muted-foreground">
-              {r.scores.map((sc) => `${sc.name} ${sc.score}/5`).join(" · ")}
-            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {r.scores.map((sc) => (
+                <ScoreChip key={sc.name} name={sc.name} score={sc.score} />
+              ))}
+            </div>
             {r.comment && <p className="text-sm whitespace-pre-wrap">“{r.comment}”</p>}
           </div>
         ))}
       </div>
     </div>
+  );
+}
+
+// Categorical series colours in fixed order (validated palette); each category keeps its colour.
+const SERIES = ["#257de0", "#f47230", "#00b894", "#6a4ce2", "#ee7fac", "#008a17", "#f2a600", "#ec4647"];
+const ALL = "__all__";
+
+function TrendChart({ trend, categories }: { trend: RatingTrendPoint[]; categories: string[] }) {
+  const [show, setShow] = useState<string>(ALL);
+  const colourOf = (name: string) => SERIES[Math.max(0, categories.indexOf(name)) % SERIES.length];
+  const rows = useMemo(
+    () =>
+      trend.map((t) => {
+        const row: Record<string, string | number | null> = { label: t.label, Overall: t.overall ? Number(t.overall) : null };
+        for (const c of categories) row[c] = t.categories[c] ? Number(t.categories[c]) : null;
+        return row;
+      }),
+    [trend, categories],
+  );
+  const lines = show === ALL ? categories : [show];
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <CardTitle className="text-base">Trend by week</CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Average score each week. Background: green 4 and up, yellow between 3 and 4, red 3 and under.
+            </p>
+          </div>
+          <Select value={show} onValueChange={setShow}>
+            <SelectTrigger className="h-9 w-[190px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All categories</SelectItem>
+              <SelectItem value="Overall">Overall</SelectItem>
+              {categories.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {c}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {rows.length < 2 ? (
+          <p className="text-sm text-muted-foreground">The trend shows once there are ratings from at least 2 weeks.</p>
+        ) : (
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={rows} margin={{ top: 8, right: 16, bottom: 0, left: -16 }}>
+                <ReferenceArea y1={1} y2={3} fill="#dc3c3d" fillOpacity={0.07} stroke="none" />
+                <ReferenceArea y1={3} y2={4} fill="#fbb315" fillOpacity={0.1} stroke="none" />
+                <ReferenceArea y1={4} y2={5} fill="#0aac23" fillOpacity={0.07} stroke="none" />
+                <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
+                <YAxis domain={[1, 5]} ticks={[1, 2, 3, 4, 5]} tickLine={false} axisLine={false} fontSize={12} />
+                <Tooltip
+                  formatter={(v: number) => [v.toFixed(1), undefined]}
+                  contentStyle={{ fontSize: 12, borderRadius: 8 }}
+                />
+                {lines.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+                {lines.map((name) => (
+                  <Line
+                    key={name}
+                    type="monotone"
+                    dataKey={name}
+                    stroke={name === "Overall" ? "hsl(var(--foreground))" : colourOf(name)}
+                    strokeWidth={2}
+                    dot={{ r: 4, strokeWidth: 2, stroke: "#fff" }}
+                    activeDot={{ r: 6 }}
+                    connectNulls
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -404,12 +554,19 @@ function OverviewTab() {
                   <td className="p-2 font-medium text-primary underline-offset-2 hover:underline">{p.name}</td>
                   <td className="p-2 text-muted-foreground">{p.position}</td>
                   <td className="p-2 text-right">{p.count}</td>
-                  <td className="p-2 text-right font-semibold">{p.overall ?? "—"}</td>
-                  {columns.map((c) => (
-                    <td key={c} className="p-2 text-right">
-                      {p.categories.find((x) => x.name === c)?.average ?? "—"}
-                    </td>
-                  ))}
+                  <td className={cn("p-2 text-right font-semibold", TONE_TEXT[toneOf(p.overall)])}>
+                    {p.overall ?? "—"}
+                  </td>
+                  {columns.map((c) => {
+                    const avg = p.categories.find((x) => x.name === c)?.average ?? null;
+                    return (
+                      <td key={c} className="p-2 text-right">
+                        <span className={cn("rounded px-1.5 py-0.5 font-medium", TONE_BOX[toneOf(avg)], TONE_TEXT[toneOf(avg)])}>
+                          {avg ?? "—"}
+                        </span>
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -558,6 +715,14 @@ function SettingsTab() {
                   </Button>
                 )}
               </div>
+              <Textarea
+                value={c.description}
+                maxLength={500}
+                rows={2}
+                placeholder="How to rate this (shown to people when they rate)"
+                onChange={(e) => setCat(i, { description: e.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">Ask this when rating:</p>
               <div className="flex gap-4 flex-wrap">
                 {s.kinds.map((k) => (
                   <label key={k.id} className="flex items-center gap-1.5 text-sm">
@@ -581,7 +746,10 @@ function SettingsTab() {
             onClick={() =>
               setS({
                 ...s,
-                categories: [...s.categories, { name: "", applies_to: s.kinds.map((k) => k.id), active: true }],
+                categories: [
+                  ...s.categories,
+                  { name: "", description: "", applies_to: s.kinds.map((k) => k.id), active: true },
+                ],
               })
             }
           >

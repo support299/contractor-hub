@@ -15,7 +15,7 @@ export type RatingTodo = {
   note: string;
   current: boolean;
   done: boolean;
-  categories: { id: string; name: string }[];
+  categories: { id: string; name: string; description: string }[];
 };
 
 export type RatingsHome = {
@@ -45,6 +45,13 @@ export type RatingEntry = {
   rater_name?: string;
 };
 
+export type RatingTrendPoint = {
+  week_start: string;
+  label: string;
+  overall: string | null;
+  categories: Record<string, string | null>;
+};
+
 export type RatingResults = {
   user_id: string;
   name: string;
@@ -52,6 +59,7 @@ export type RatingResults = {
   from: string;
   to: string;
   summary: RatingSummary;
+  trend: RatingTrendPoint[];
   ratings: RatingEntry[];
 };
 
@@ -61,7 +69,7 @@ export type RatingSettings = {
   manager_id: string | null;
   frequencies: Record<RatingKind, RatingPeriod[]>;
   kinds: { id: RatingKind; label: string }[];
-  categories: { id?: string; name: string; applies_to: RatingKind[]; active: boolean }[];
+  categories: { id?: string; name: string; description: string; applies_to: RatingKind[]; active: boolean }[];
   employees: { id: string; name: string; position: string }[];
 };
 

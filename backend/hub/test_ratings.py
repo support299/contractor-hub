@@ -203,3 +203,39 @@ class RatingsTests(TestCase):
         trainees = _client(self.tl).get("/api/ratings/trainees/").json()["trainees"]
         self.assertEqual([t["name"] for t in trainees], ["Zoe"])
         self.assertEqual(_client(self.tl).get(f"/api/ratings/people/{later.id}/").status_code, 403)
+
+    def test_descriptions_trend_and_reminders(self, _t):
+        from hub.models import HubNotification
+        from hub.services import ratings as svc
+
+        # Descriptions come from the migration and show in the rating form; admins can edit them.
+        item = next(i for i in self._todo(self.tech) if i["kind"] == "team_leader")
+        self.assertTrue(item["categories"][0]["description"].startswith("Helps the team"))
+        c = _client(self.peter)
+        s = c.get("/api/ratings/settings/").json()
+        s["categories"][0]["description"] = "  New text  "
+        c.put("/api/ratings/settings/", {k: s[k] for k in ("manager_id", "frequencies", "categories")}, format="json")
+        self.assertEqual(HubRatingCategory.objects.get(name="Teamwork").description, "New text")
+
+        # Trend: one point per week, oldest first.
+        q = HubRatingCategory.objects.get(name="Quality")
+        for start, score in ((date(2026, 11, 29), 2), (date(2026, 12, 6), 3), (date(2026, 12, 13), 5)):
+            HubRating.objects.create(
+                rater=self.tech, ratee=self.tl, kind="team_leader", period="week", period_start=start,
+                scores=[{"category_id": str(q.id), "name": "Quality", "score": score}],
+            )
+        trend = c.get(f"/api/ratings/people/{self.tl.id}/").json()["trend"]
+        self.assertEqual([(t["week_start"], t["categories"]["Quality"]) for t in trend],
+                         [("2026-11-29", "2.0"), ("2026-12-06", "3.0"), ("2026-12-13", "5.0")])
+
+        # Weekly reminder: bell + email for people with ratings to do, once per week.
+        with patch("hub.services.notify_email.send_user_notification_email") as email:
+            sent = svc.send_weekly_reminders(TODAY)
+            again = svc.send_weekly_reminders(TODAY)
+        notes = HubNotification.objects.filter(type="ratings_reminder")
+        self.assertEqual(sent, again)
+        self.assertEqual(notes.count(), sent)  # second run didn't add more
+        self.assertTrue(notes.filter(recipient=self.tech, link="/admin/ratings").exists())
+        self.assertFalse(notes.filter(recipient=self.contractor).exists())
+        self.assertIn("rating", notes.get(recipient=self.tech).body)
+        self.assertTrue(email.called)

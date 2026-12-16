@@ -146,7 +146,13 @@ def _settings_body():
         "frequencies": svc.frequencies(cfg),
         "kinds": [{"id": k, "label": svc.KIND_LABELS[k]} for k in svc.KINDS],
         "categories": [
-            {"id": str(c.id), "name": c.name, "applies_to": c.applies_to or [], "active": c.active}
+            {
+                "id": str(c.id),
+                "name": c.name,
+                "description": c.description,
+                "applies_to": c.applies_to or [],
+                "active": c.active,
+            }
             for c in HubRatingCategory.objects.all()
         ],
         "employees": [
@@ -202,7 +208,8 @@ class RatingsSettingsView(APIView):
                 return _bad("Every category needs a name.")
             if not isinstance(applies, list) or any(k not in svc.KINDS for k in applies):
                 return _bad(f"Invalid 'applies to' for {name}.")
-            clean_cats.append((c.get("id"), name, list(dict.fromkeys(applies)), bool(c.get("active", True))))
+            desc = str(c.get("description") or "").strip()[:500]
+            clean_cats.append((c.get("id"), name, desc, list(dict.fromkeys(applies)), bool(c.get("active", True))))
 
         svc.ensure_categories()
         with transaction.atomic():
@@ -211,10 +218,10 @@ class RatingsSettingsView(APIView):
             cfg.manager = manager
             cfg.save()
             existing = {str(c.id): c for c in HubRatingCategory.objects.select_for_update()}
-            for i, (cid, name, applies, active) in enumerate(clean_cats):
+            for i, (cid, name, desc, applies, active) in enumerate(clean_cats):
                 cat = existing.get(str(cid)) if cid else None
                 if cat is None:
                     cat = HubRatingCategory(name=name)
-                cat.name, cat.applies_to, cat.active, cat.sort_order = name, applies, active, i
+                cat.name, cat.description, cat.applies_to, cat.active, cat.sort_order = name, desc, applies, active, i
                 cat.save()
         return Response(_settings_body())

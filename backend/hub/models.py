@@ -853,6 +853,8 @@ class HubRatingCategory(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=80)
+    # Shown under the category when rating, so people know how to judge it.
+    description = models.TextField(blank=True, default="")
     applies_to = models.JSONField(default=list, blank=True)
     sort_order = models.PositiveIntegerField(default=0)
     active = models.BooleanField(default=True)
