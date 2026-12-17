@@ -178,7 +178,31 @@ def _notify_staff(
         )
 
 
-def maybe_notify_complaint(submission: HubFormSubmission) -> None:
+def complaint_staff_ids(submission: HubFormSubmission) -> set[str] | None:
+    """Staff currently named on a complaint (empty for other forms).
+
+    None if the lookup failed: the caller then sends nothing rather than
+    risk re-alerting everyone.
+    """
+    try:
+        if not is_complaint_form(getattr(submission, "form", None)):
+            return set()
+        return {str(u.id) for u in staff_from_complaint(submission)}
+    except Exception:
+        logger.exception("Complaint staff lookup failed for %s", getattr(submission, "id", None))
+        return None
+
+
+def maybe_notify_complaint(
+    submission: HubFormSubmission,
+    *,
+    previous_staff_ids: set[str] | None = None,
+) -> None:
+    """Alert office + named staff when a complaint is logged.
+
+    On an edit (previous_staff_ids given), nothing is re-sent: only staff
+    newly added to the complaint are alerted, and the office is skipped.
+    """
     try:
         form = getattr(submission, "form", None)
         if form is None:
@@ -198,13 +222,17 @@ def maybe_notify_complaint(submission: HubFormSubmission) -> None:
             "client_name": client,
             "complaint_type": kind,
         }
-        _notify_office(
-            submission,
-            form,
-            _office_body(client, kind, responsible),
-            payload,
-        )
+        is_edit = previous_staff_ids is not None
+        if not is_edit:
+            _notify_office(
+                submission,
+                form,
+                _office_body(client, kind, responsible),
+                payload,
+            )
         staff = staff_from_complaint(submission)
+        if is_edit:
+            staff = [u for u in staff if str(u.id) not in previous_staff_ids]
         if staff:
             _notify_staff(submission, form, staff, _staff_body(client, kind), payload)
     except Exception:

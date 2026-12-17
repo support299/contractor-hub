@@ -566,14 +566,17 @@ class HubFormSubmissionViewSet(viewsets.ModelViewSet):
         return submission
 
     def perform_update(self, serializer):
-        submission = serializer.save()
         from .services.tip_confirm import maybe_run_tip_confirm
         from .services.feedback_notify import maybe_notify_feedback
-        from .services.complaint_notify import maybe_notify_complaint
+        from .services.complaint_notify import complaint_staff_ids, maybe_notify_complaint
 
+        # Staff already on the complaint before this edit: never alerted again.
+        previous_staff = complaint_staff_ids(serializer.instance)
+        submission = serializer.save()
         maybe_run_tip_confirm(submission)
         maybe_notify_feedback(submission)
-        maybe_notify_complaint(submission)
+        if previous_staff is not None:
+            maybe_notify_complaint(submission, previous_staff_ids=previous_staff)
         return submission
 
     @action(detail=False, methods=["get"], url_path="by-form/(?P<form_id>[^/.]+)")

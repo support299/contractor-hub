@@ -1078,6 +1078,49 @@ class ComplaintNotifyTests(TestCase):
         self.assertIn("Jane Client", mock_office_sms.call_args.args[1])
 
     @patch("hub.services.notify_email.send_conversation_email", return_value=True)
+    @patch("hub.services.notify_sms.send_conversation_sms_to_phone", return_value=True)
+    def test_resolving_does_not_resend(self, mock_office_sms, mock_email):
+        from rest_framework.test import APIClient
+
+        from hub.models import HubUser
+        from hub.services.auth import tokens_for_hub_user
+        from hub.services.complaint_notify import maybe_notify_complaint
+
+        sub = self._submit()
+        # First text to Alex "fails" (GHL error), so the duplicate guard is cleared.
+        with patch(
+            "hub.services.notify_sms.send_conversation_sms",
+            side_effect=lambda u, t: u.id != self.tech.id,
+        ):
+            maybe_notify_complaint(sub)
+        newbie = HubUser.objects.create(
+            name="Nina New",
+            email="nina-co@test.local",
+            phone="+15553333",
+            role=HubUser.Role.EMPLOYEE,
+            status=HubUser.Status.ACTIVE,
+        )
+        client = APIClient()
+        client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {tokens_for_hub_user(self.admin)['access']}"
+        )
+        answers = dict(sub.answers, kind="Missed Areas", status="Resolved")
+        office_sms = mock_office_sms.call_count
+        office_mail = mock_email.call_count
+        with patch("hub.services.notify_sms.send_conversation_sms", return_value=True) as sms:
+            r = client.patch(f"/api/submissions/{sub.id}/", {"answers": answers}, format="json")
+            self.assertEqual(r.status_code, 200)
+            sms.assert_not_called()  # nobody already on it is texted again
+            answers["team"] = [str(self.tech.id), str(newbie.id)]
+            r = client.patch(f"/api/submissions/{sub.id}/", {"answers": answers}, format="json")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual([c.args[0].id for c in sms.call_args_list], [newbie.id])
+            client.patch(f"/api/submissions/{sub.id}/", {"answers": answers}, format="json")
+            self.assertEqual(sms.call_count, 1)
+        self.assertEqual(mock_office_sms.call_count, office_sms)
+        self.assertEqual(mock_email.call_count, office_mail + 1)  # Nina's email only
+
+    @patch("hub.services.notify_email.send_conversation_email", return_value=True)
     @patch("hub.services.notify_sms.send_conversation_sms", return_value=True)
     @patch("hub.services.notify_sms.send_conversation_sms_to_phone", return_value=True)
     def test_other_form_skipped(self, mock_office_sms, mock_staff_sms, mock_email):
