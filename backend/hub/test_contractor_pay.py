@@ -380,3 +380,33 @@ class PayEmailSendTests(TestCase):
         self.assertNotIn("Skipped Client", html)
         self.assertIn("Adjustment: Acme (Tip came in late)", html)
         self.assertIn("Total: $102.50", html)
+
+
+@patch("hub.services.contractor_pay.toronto_today", return_value=TODAY)
+class ContractorEarningsTests(TestCase):
+    """Dashboard earnings for contractors come from Contractor Pay, not payroll records."""
+
+    setUp = ContractorPayTests.setUp
+    _visit = ContractorPayTests._visit
+
+    def test_earnings_match_pay_totals_and_stay_private(self, _today):
+        self._visit("E1", [self.cara])  # 200 x 30% = 60, minus 10 weekly supplies = 50
+        self._visit("E2", [self.dan])  # 200 x 25% = 50
+        url = "/api/contractor-pay/earnings/?from=2026-10-18&to=2026-10-24"
+
+        admin = _client(self.office).get(url).json()["by_contractor"]
+        self.assertEqual(admin, {str(self.cara.id): "50.00", str(self.dan.id): "50.00"})
+
+        own = _client(self.cara).get(url).json()["by_contractor"]
+        self.assertEqual(own, {str(self.cara.id): "50.00"})  # never another contractor's pay
+
+        self.assertEqual(_client(self.emp).get(url).json()["by_contractor"], {})
+        # Outside the dates: nothing.
+        self.assertEqual(
+            _client(self.office).get("/api/contractor-pay/earnings/?from=2026-11-01&to=2026-11-07").json()["by_contractor"],
+            {},
+        )
+        self.assertEqual(_client(self.office).get("/api/contractor-pay/earnings/?from=bad").status_code, 400)
+        self.assertEqual(
+            _client(self.office).get("/api/contractor-pay/earnings/?from=2026-10-24&to=2026-10-18").status_code, 400
+        )

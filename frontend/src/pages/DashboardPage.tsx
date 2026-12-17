@@ -19,6 +19,7 @@ import {
 import type { DateRange } from "react-day-picker";
 import { useUsers, useSession } from "@/lib/hub-store";
 import { isAdminSession } from "@/lib/api";
+import { fetchContractorEarnings } from "@/lib/contractor-pay";
 import {
   Select,
   SelectContent,
@@ -206,9 +207,34 @@ export default function DashboardPage() {
     };
   }, [selected?.id, range]);
 
+  // Contractors are paid in Contractor Pay (their % per visit), not through payroll records.
+  const [contractorEarnings, setContractorEarnings] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let active = true;
+    const from = range?.from ? format(range.from, "yyyy-MM-dd") : undefined;
+    const toDate = range?.to ?? range?.from;
+    const to = toDate ? format(toDate, "yyyy-MM-dd") : undefined;
+    fetchContractorEarnings(from, to)
+      .then((data) => {
+        if (active) setContractorEarnings(data);
+      })
+      .catch(() => {
+        if (active) setContractorEarnings({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [range]);
+
+  const earningsOf = (u: (typeof activeUsers)[number] | undefined) =>
+    u?.role === "contractor"
+      ? contractorEarnings[u.id] ?? 0
+      : computeEarnings(u, payrollSubs, payrollForm, range);
+
   const totalEarnings = useMemo(
-    () => computeEarnings(selected, payrollSubs, payrollForm, range),
-    [selected, payrollSubs, payrollForm, range],
+    () => earningsOf(selected),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selected, payrollSubs, payrollForm, range, contractorEarnings],
   );
   const totalEarningsLabel = formatMoney(totalEarnings);
 
@@ -311,12 +337,13 @@ export default function DashboardPage() {
   const leaderboard = useMemo(() => {
     return activeUsers
       .map((u) => {
-        const earnings = computeEarnings(u, payrollSubs, payrollForm, range);
+        const earnings = earningsOf(u);
         const { avg, count } = avgStarRating(u, reviewData, range);
         return { user: u, earnings, rating: avg, ratingCount: count };
       })
       .sort((a, b) => b.earnings - a.earnings);
-  }, [activeUsers, payrollSubs, payrollForm, reviewData, range]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeUsers, payrollSubs, payrollForm, reviewData, range, contractorEarnings]);
 
 
   const rangeLabel = range?.from
@@ -547,12 +574,15 @@ export default function DashboardPage() {
                   badge={attendanceCounts.sick ? `incl. ${attendanceCounts.sick} sick` : "This period"}
                   badgeTone="emerald"
                 />
-                <MetricBox
-                  label="VACATION DAYS LEFT"
-                  value={vacationDays == null ? "—" : String(vacationDays)}
-                  badge="Available now"
-                  badgeTone="emerald"
-                />
+                {/* Contractors don't get vacation days. */}
+                {selected?.role !== "contractor" && (
+                  <MetricBox
+                    label="VACATION DAYS LEFT"
+                    value={vacationDays == null ? "—" : String(vacationDays)}
+                    badge="Available now"
+                    badgeTone="emerald"
+                  />
+                )}
               </div>
             </div>
 

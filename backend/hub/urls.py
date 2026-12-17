@@ -120,6 +120,11 @@ urlpatterns = [
         name="contractor-pay-week",
     ),
     path(
+        "contractor-pay/earnings/",
+        contractor_pay_views.ContractorEarningsView.as_view(),
+        name="contractor-pay-earnings",
+    ),
+    path(
         "contractor-pay/weeks/<str:week>/paid/",
         contractor_pay_views.ContractorPayMarkPaidView.as_view(),
         name="contractor-pay-mark-paid",

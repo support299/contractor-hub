@@ -197,3 +197,16 @@ export const TYPE_LABELS: Record<PayRow["type"], string> = {
   car_rental_deduction: "Car rental",
   other_deduction: "Deduction",
 };
+
+/** Contractor earnings for the dashboard (pay + tips + adjustments − deductions), by contractor id.
+ * Admins get everyone; a contractor gets only their own. Dates are YYYY-MM-DD. */
+export async function fetchContractorEarnings(from?: string, to?: string): Promise<Record<string, number>> {
+  const q = new URLSearchParams();
+  if (from) q.set("from", from);
+  if (to) q.set("to", to);
+  const qs = q.toString();
+  const data = await api<{ by_contractor: Record<string, string> }>(
+    `/contractor-pay/earnings/${qs ? `?${qs}` : ""}`,
+  );
+  return Object.fromEntries(Object.entries(data.by_contractor ?? {}).map(([id, v]) => [id, Number(v)]));
+}

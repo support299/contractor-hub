@@ -21,7 +21,13 @@ from .models import (
     HubPayWeek,
     HubUser,
 )
-from .permissions import CanChangeContractorPay, IsAdminRole, user_can_change_contractor_pay
+from .permissions import (
+    CanChangeContractorPay,
+    HubStaffAccess,
+    IsAdminRole,
+    user_can_change_contractor_pay,
+    user_is_hub_admin,
+)
 from .services import contractor_pay as pay
 from .services import contractor_hours
 from .services import pay_email
@@ -396,3 +402,28 @@ class PayEmailView(_PayView):
         test = request.data.get("test") is True
         pay_email.send(ws, self._contractor(contractor_id), request, test=test)
         return Response({"sent": True, "test": test})
+
+
+class ContractorEarningsView(APIView):
+    """GET /api/contractor-pay/earnings/?from=YYYY-MM-DD&to=YYYY-MM-DD
+    Contractor earnings for the dashboard: pay + tips + adjustments - deductions, same as
+    the Contractor Pay totals. Admins get every contractor; a contractor gets only their own."""
+
+    permission_classes = [HubStaffAccess]
+
+    def get(self, request):
+        try:
+            start = _date(request.query_params["from"], "from") if request.query_params.get("from") else None
+            end = _date(request.query_params["to"], "to") if request.query_params.get("to") else None
+        except pay.PayError as exc:
+            return _bad(str(exc))
+        if start and end and end < start:
+            return _bad("'to' is before 'from'.")
+        me = pay.actor(request)
+        is_admin = user_is_hub_admin(request.user)
+        if not is_admin and (me is None or me.role != HubUser.Role.CONTRACTOR):
+            return Response({"by_contractor": {}})
+        totals = {c["contractor_id"]: c["total"] for c in pay.summarize(pay.build_rows(start, end))["by_contractor"]}
+        if not is_admin:
+            totals = {k: v for k, v in totals.items() if k == str(me.id)}
+        return Response({"by_contractor": totals})
