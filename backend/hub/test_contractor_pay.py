@@ -390,15 +390,17 @@ class ContractorEarningsTests(TestCase):
     _visit = ContractorPayTests._visit
 
     def test_earnings_match_pay_totals_and_stay_private(self, _today):
-        self._visit("E1", [self.cara])  # 200 x 30% = 60, minus 10 weekly supplies = 50
+        self._visit("E1", [self.cara], tip_share=Decimal("15"))  # 60 + 15 tip - 10 supplies = 65
         self._visit("E2", [self.dan])  # 200 x 25% = 50
         url = "/api/contractor-pay/earnings/?from=2026-10-18&to=2026-10-24"
 
-        admin = _client(self.office).get(url).json()["by_contractor"]
-        self.assertEqual(admin, {str(self.cara.id): "50.00", str(self.dan.id): "50.00"})
+        admin = _client(self.office).get(url).json()
+        self.assertEqual(admin["by_contractor"], {str(self.cara.id): "65.00", str(self.dan.id): "50.00"})
+        self.assertEqual(admin["tips_by_contractor"], {str(self.cara.id): "15.00", str(self.dan.id): "0.00"})
 
-        own = _client(self.cara).get(url).json()["by_contractor"]
-        self.assertEqual(own, {str(self.cara.id): "50.00"})  # never another contractor's pay
+        own = _client(self.cara).get(url).json()
+        self.assertEqual(own["by_contractor"], {str(self.cara.id): "65.00"})  # never another contractor's pay
+        self.assertEqual(own["tips_by_contractor"], {str(self.cara.id): "15.00"})
 
         self.assertEqual(_client(self.emp).get(url).json()["by_contractor"], {})
         # Outside the dates: nothing.

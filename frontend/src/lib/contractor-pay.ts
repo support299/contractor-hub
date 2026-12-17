@@ -198,15 +198,24 @@ export const TYPE_LABELS: Record<PayRow["type"], string> = {
   other_deduction: "Deduction",
 };
 
-/** Contractor earnings for the dashboard (pay + tips + adjustments − deductions), by contractor id.
+export type ContractorEarnings = {
+  /** pay + tips + adjustments − deductions, by contractor id */
+  earnings: Record<string, number>;
+  /** tips only, by contractor id (already included in earnings) */
+  tips: Record<string, number>;
+};
+
+/** Contractor earnings for the dashboard, same as the Contractor Pay totals.
  * Admins get everyone; a contractor gets only their own. Dates are YYYY-MM-DD. */
-export async function fetchContractorEarnings(from?: string, to?: string): Promise<Record<string, number>> {
+export async function fetchContractorEarnings(from?: string, to?: string): Promise<ContractorEarnings> {
   const q = new URLSearchParams();
   if (from) q.set("from", from);
   if (to) q.set("to", to);
   const qs = q.toString();
-  const data = await api<{ by_contractor: Record<string, string> }>(
+  const data = await api<{ by_contractor: Record<string, string>; tips_by_contractor?: Record<string, string> }>(
     `/contractor-pay/earnings/${qs ? `?${qs}` : ""}`,
   );
-  return Object.fromEntries(Object.entries(data.by_contractor ?? {}).map(([id, v]) => [id, Number(v)]));
+  const nums = (m: Record<string, string> | undefined) =>
+    Object.fromEntries(Object.entries(m ?? {}).map(([id, v]) => [id, Number(v)]));
+  return { earnings: nums(data.by_contractor), tips: nums(data.tips_by_contractor) };
 }

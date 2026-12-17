@@ -422,8 +422,13 @@ class ContractorEarningsView(APIView):
         me = pay.actor(request)
         is_admin = user_is_hub_admin(request.user)
         if not is_admin and (me is None or me.role != HubUser.Role.CONTRACTOR):
-            return Response({"by_contractor": {}})
-        totals = {c["contractor_id"]: c["total"] for c in pay.summarize(pay.build_rows(start, end))["by_contractor"]}
+            return Response({"by_contractor": {}, "tips_by_contractor": {}})
+        rows = pay.summarize(pay.build_rows(start, end))["by_contractor"]
         if not is_admin:
-            totals = {k: v for k, v in totals.items() if k == str(me.id)}
-        return Response({"by_contractor": totals})
+            rows = [c for c in rows if c["contractor_id"] == str(me.id)]
+        return Response(
+            {
+                "by_contractor": {c["contractor_id"]: c["total"] for c in rows},
+                "tips_by_contractor": {c["contractor_id"]: c["tips"] for c in rows},
+            }
+        )

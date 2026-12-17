@@ -19,7 +19,7 @@ import {
 import type { DateRange } from "react-day-picker";
 import { useUsers, useSession } from "@/lib/hub-store";
 import { isAdminSession } from "@/lib/api";
-import { fetchContractorEarnings } from "@/lib/contractor-pay";
+import { fetchContractorEarnings, type ContractorEarnings } from "@/lib/contractor-pay";
 import {
   Select,
   SelectContent,
@@ -208,7 +208,8 @@ export default function DashboardPage() {
   }, [selected?.id, range]);
 
   // Contractors are paid in Contractor Pay (their % per visit), not through payroll records.
-  const [contractorEarnings, setContractorEarnings] = useState<Record<string, number>>({});
+  const NO_EARNINGS: ContractorEarnings = { earnings: {}, tips: {} };
+  const [contractorPay, setContractorPay] = useState<ContractorEarnings>(NO_EARNINGS);
   useEffect(() => {
     let active = true;
     const from = range?.from ? format(range.from, "yyyy-MM-dd") : undefined;
@@ -216,10 +217,10 @@ export default function DashboardPage() {
     const to = toDate ? format(toDate, "yyyy-MM-dd") : undefined;
     fetchContractorEarnings(from, to)
       .then((data) => {
-        if (active) setContractorEarnings(data);
+        if (active) setContractorPay(data);
       })
       .catch(() => {
-        if (active) setContractorEarnings({});
+        if (active) setContractorPay(NO_EARNINGS);
       });
     return () => {
       active = false;
@@ -228,13 +229,13 @@ export default function DashboardPage() {
 
   const earningsOf = (u: (typeof activeUsers)[number] | undefined) =>
     u?.role === "contractor"
-      ? contractorEarnings[u.id] ?? 0
+      ? contractorPay.earnings[u.id] ?? 0
       : computeEarnings(u, payrollSubs, payrollForm, range);
 
   const totalEarnings = useMemo(
     () => earningsOf(selected),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected, payrollSubs, payrollForm, range, contractorEarnings],
+    [selected, payrollSubs, payrollForm, range, contractorPay],
   );
   const totalEarningsLabel = formatMoney(totalEarnings);
 
@@ -343,7 +344,7 @@ export default function DashboardPage() {
       })
       .sort((a, b) => b.earnings - a.earnings);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeUsers, payrollSubs, payrollForm, reviewData, range, contractorEarnings]);
+  }, [activeUsers, payrollSubs, payrollForm, reviewData, range, contractorPay]);
 
 
   const rangeLabel = range?.from
@@ -433,7 +434,10 @@ export default function DashboardPage() {
           />
           <StatCard
             label="Total Tips"
-            value={formatMoney(tips.total)}
+            value={formatMoney(
+              // Contractors' tips are paid through Contractor Pay (already part of their earnings).
+              selected?.role === "contractor" ? contractorPay.tips[selected.id] ?? 0 : tips.total,
+            )}
             sub={`For ${rangeLabel}`}
             icon={<DollarSign className="h-4 w-4 text-muted-foreground" />}
           />
