@@ -224,6 +224,10 @@ GHL_API_VERSION = os.getenv("GHL_API_VERSION", "2021-07-28")
 GHL_EMAIL_FROM = os.getenv("GHL_EMAIL_FROM", "").strip()
 # From for contractor pay emails (Peter). Must also be a mailbox GHL can send as.
 GHL_PAY_EMAIL_FROM = os.getenv("GHL_PAY_EMAIL_FROM", "payments@cleanonthego.com").strip()
+# From for announcements (Peter: info@ for now). Must be a mailbox GHL can send as.
+GHL_ANNOUNCE_EMAIL_FROM = os.getenv("GHL_ANNOUNCE_EMAIL_FROM", "info@cleanonthego.com").strip()
+# Tests send announcements inline instead of in a background thread.
+HUB_ANNOUNCE_INLINE = _env_flag("HUB_ANNOUNCE_INLINE", False)
 # Public Hub URL used in notification email links.
 HUB_PUBLIC_URL = os.getenv("HUB_PUBLIC_URL", "https://hub.cleanonthego.com").rstrip("/")
 # GHL internal Reputation (Firebase session tokens; seed via env or Django admin)

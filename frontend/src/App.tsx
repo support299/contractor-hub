@@ -13,6 +13,7 @@ import AdminLayout from "@/pages/AdminLayout";
 import TvLayout from "@/pages/TvLayout";
 import DashboardPage from "@/pages/DashboardPage";
 import ScoreboardPage from "@/pages/ScoreboardPage";
+import AnnouncementsPage from "@/pages/AnnouncementsPage";
 import PayrollsPage from "@/pages/PayrollsPage";
 import ContractorPayPage from "@/pages/ContractorPayPage";
 import MySchedulePage from "@/pages/MySchedulePage";
@@ -84,6 +85,7 @@ export default function App() {
                     </Suspense>
                   }
                 />
+                <Route path="announcements" element={<AnnouncementsPage />} />
                 <Route path="resources" element={<ResourcesPage />} />
                 <Route path="profile" element={<ProfilePage />} />
                 <Route element={<RequireAdmin />}>

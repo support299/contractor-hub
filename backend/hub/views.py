@@ -35,6 +35,7 @@ from .permissions import (
     HubStaffAccess,
     IsAdminRole,
     user_can_approve_leave,
+    user_can_send_announcements,
     user_is_hub_admin,
     user_is_hub_display,
 )
@@ -310,6 +311,7 @@ class MeView(APIView):
                     "phone": profile.phone,
                     "position": profile.position or "",
                     "canApproveLeave": user_can_approve_leave(request.user),
+                    "canSendAnnouncements": user_can_send_announcements(request.user),
                 }
             )
         return Response(

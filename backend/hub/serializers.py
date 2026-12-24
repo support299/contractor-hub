@@ -81,6 +81,9 @@ class HubUserSerializer(serializers.ModelSerializer):
         source="can_change_contractor_pay", required=False
     )
     canApproveLeave = serializers.BooleanField(source="can_approve_leave", required=False)
+    canSendAnnouncements = serializers.BooleanField(
+        source="can_send_announcements", required=False
+    )
     passwordConfigured = serializers.BooleanField(
         source="password_configured", read_only=True
     )
@@ -107,6 +110,7 @@ class HubUserSerializer(serializers.ModelSerializer):
         "contractorPercent",
         "canChangeContractorPay",
         "canApproveLeave",
+        "canSendAnnouncements",
         "jobberId",
         "ghlId",
     )
@@ -137,6 +141,7 @@ class HubUserSerializer(serializers.ModelSerializer):
             "contractorPercent",
             "canChangeContractorPay",
             "canApproveLeave",
+            "canSendAnnouncements",
             "passwordConfigured",
             "hireDate",
             "availableVacationDays",
@@ -159,6 +164,7 @@ class HubUserSerializer(serializers.ModelSerializer):
                     "contractorPercent",
                     "canChangeContractorPay",
                     "canApproveLeave",
+                    "canSendAnnouncements",
                 ):
                     data.pop(key, None)
                 for key in ("email", "phone", "hireDate", "availableVacationDays"):
@@ -208,6 +214,26 @@ class HubUserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"contractorPercent": "Only admins allowed to change contractor pay can change this."}
                 )
+        if "can_send_announcements" in attrs and request is not None and attrs[
+            "can_send_announcements"
+        ] != getattr(self.instance, "can_send_announcements", False):
+            from .permissions import user_can_send_announcements
+
+            if not user_can_send_announcements(request.user):
+                raise serializers.ValidationError(
+                    {"canSendAnnouncements": "Only admins who can send announcements can change this."}
+                )
+            if not attrs["can_send_announcements"] and self.instance is not None:
+                # Never switch off the last one: nobody could turn it back on.
+                others = HubUser.objects.filter(
+                    role=HubUser.Role.ADMIN,
+                    status=HubUser.Status.ACTIVE,
+                    can_send_announcements=True,
+                ).exclude(pk=self.instance.pk)
+                if not others.exists():
+                    raise serializers.ValidationError(
+                        {"canSendAnnouncements": "At least one admin must be able to send announcements."}
+                    )
         return attrs
 
     def create(self, validated_data):

@@ -44,6 +44,7 @@ export default function AdminLayout() {
         : []),
     { to: "/admin/calendar", label: "Calendar" },
     ...(admin || session?.role === "employee" ? [{ to: "/admin/ratings", label: "Ratings" }] : []),
+    { to: "/admin/announcements", label: "Announcements" },
     { to: "/admin/resources", label: "Resources" },
     { to: "/admin/profile", label: "Profile" },
     ...(admin ? [{ to: "/admin/data", label: "Records" }] : []),

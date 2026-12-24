@@ -32,6 +32,16 @@ def user_can_change_contractor_pay(user) -> bool:
     return bool(profile and profile.can_change_contractor_pay)
 
 
+def user_can_send_announcements(user) -> bool:
+    """Admins Peter has allowed to send announcements (or a Django superuser)."""
+    if not user_is_hub_admin(user):
+        return False
+    if hub_open_access() or getattr(user, "is_superuser", False):
+        return True
+    profile = getattr(user, "hub_profile", None)
+    return bool(profile and profile.can_send_announcements)
+
+
 def user_can_approve_leave(user) -> bool:
     """Admins, plus active staff Peter has given the approve-time-off switch."""
     if user_is_hub_admin(user):
@@ -82,6 +92,11 @@ class IsAdminRole(BasePermission):
 class CanChangeContractorPay(BasePermission):
     def has_permission(self, request, view):
         return user_can_change_contractor_pay(request.user)
+
+
+class CanSendAnnouncements(BasePermission):
+    def has_permission(self, request, view):
+        return user_can_send_announcements(request.user)
 
 
 class CanApproveLeave(BasePermission):

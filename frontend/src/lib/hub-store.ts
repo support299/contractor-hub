@@ -39,6 +39,7 @@ export interface HubUser {
   contractorPercent?: number | null;
   canChangeContractorPay?: boolean;
   canApproveLeave?: boolean;
+  canSendAnnouncements?: boolean;
   passwordConfigured?: boolean;
   hireDate?: string | null;
   availableVacationDays?: number;
@@ -81,6 +82,7 @@ function normalize(u: Record<string, unknown>): HubUser {
     contractorPercent: num(u.contractorPercent),
     canChangeContractorPay: Boolean(u.canChangeContractorPay),
     canApproveLeave: Boolean(u.canApproveLeave),
+    canSendAnnouncements: Boolean(u.canSendAnnouncements),
     passwordConfigured: Boolean(u.passwordConfigured),
     hireDate: (u.hireDate as string) || undefined,
     availableVacationDays: num(u.availableVacationDays),

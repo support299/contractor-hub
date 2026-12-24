@@ -13,6 +13,7 @@ export type AuthUser = {
   phone?: string;
   position?: string;
   canApproveLeave?: boolean;
+  canSendAnnouncements?: boolean;
 };
 
 export type Session = {
@@ -24,6 +25,7 @@ export type Session = {
   phone?: string;
   position?: string;
   canApproveLeave?: boolean;
+  canSendAnnouncements?: boolean;
 };
 
 export function getAccessToken(): string | null {
@@ -65,6 +67,7 @@ export type MeProfile = {
   phone: string;
   position: string;
   canApproveLeave?: boolean;
+  canSendAnnouncements?: boolean;
 };
 
 export function setAuth(access: string, refresh: string, user: AuthUser) {
@@ -79,6 +82,7 @@ export function setAuth(access: string, refresh: string, user: AuthUser) {
     phone: user.phone || "",
     position: user.position || "",
     canApproveLeave: Boolean(user.canApproveLeave),
+    canSendAnnouncements: Boolean(user.canSendAnnouncements),
   };
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   window.dispatchEvent(new CustomEvent("cotg-storage"));
@@ -97,6 +101,7 @@ function patchSessionFromMe(me: MeProfile) {
     phone: me.phone || "",
     position: me.position || session.position || "",
     canApproveLeave: Boolean(me.canApproveLeave),
+    canSendAnnouncements: Boolean(me.canSendAnnouncements),
   };
   localStorage.setItem(SESSION_KEY, JSON.stringify(next));
   window.dispatchEvent(new CustomEvent("cotg-storage"));

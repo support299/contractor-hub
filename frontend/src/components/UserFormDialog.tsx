@@ -30,7 +30,7 @@ import {
   type Role,
   type UserStatus,
 } from "@/lib/hub-store";
-import { ApiError } from "@/lib/api";
+import { ApiError, getSession } from "@/lib/api";
 import { Switch } from "@/components/ui/switch";
 import { Trash2, UserCircle2 } from "lucide-react";
 
@@ -55,6 +55,7 @@ type FormState = {
   contractorPercent: string;
   canChangeContractorPay: boolean;
   canApproveLeave: boolean;
+  canSendAnnouncements: boolean;
   hireDate: string;
   availableVacationDays: string;
 };
@@ -80,6 +81,7 @@ const emptyForm: FormState = {
   contractorPercent: "",
   canChangeContractorPay: false,
   canApproveLeave: false,
+  canSendAnnouncements: false,
   hireDate: "",
   availableVacationDays: "",
 };
@@ -106,6 +108,7 @@ function formFromUser(u: HubUser): FormState {
     contractorPercent: u.contractorPercent != null ? String(u.contractorPercent) : "",
     canChangeContractorPay: Boolean(u.canChangeContractorPay),
     canApproveLeave: Boolean(u.canApproveLeave),
+    canSendAnnouncements: Boolean(u.canSendAnnouncements),
     hireDate: u.hireDate ?? "",
     availableVacationDays:
       u.availableVacationDays != null ? String(u.availableVacationDays) : "",
@@ -221,6 +224,10 @@ export function UserFormDialog({ open, onOpenChange, user, users }: Props) {
       canChangeContractorPay: form.role === "admin" && form.canChangeContractorPay,
       // Admins can always approve; the switch is for staff like the office manager.
       canApproveLeave: form.role !== "admin" && form.role !== "display" && form.canApproveLeave,
+      // Only sent by admins who may change it, so others can still edit the user.
+      ...(getSession()?.canSendAnnouncements
+        ? { canSendAnnouncements: form.role === "admin" && form.canSendAnnouncements }
+        : {}),
       hireDate: form.hireDate.trim() || null,
       availableVacationDays: form.availableVacationDays.trim()
         ? Number(form.availableVacationDays)
@@ -581,6 +588,24 @@ export function UserFormDialog({ open, onOpenChange, user, users }: Props) {
                   />
                   <span className="text-xs text-muted-foreground">
                     Contractor %, client pay rules, visit overrides, restocks, paying a week.
+                  </span>
+                </div>
+              </div>
+            )}
+            {form.role === "admin" && (
+              <div className="space-y-2">
+                <Label htmlFor="qe-user-canSendAnnouncements">Can send announcements</Label>
+                <div className="flex items-center gap-2 h-10">
+                  <Switch
+                    id="qe-user-canSendAnnouncements"
+                    checked={form.canSendAnnouncements}
+                    disabled={!getSession()?.canSendAnnouncements}
+                    onCheckedChange={(v) => setForm({ ...form, canSendAnnouncements: v })}
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    {getSession()?.canSendAnnouncements
+                      ? "Email, text and Hub notifications to chosen staff."
+                      : "Only admins who can send announcements can change this."}
                   </span>
                 </div>
               </div>

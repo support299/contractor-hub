@@ -80,6 +80,8 @@ class HubUser(TimeStampedModel):
     can_change_contractor_pay = models.BooleanField(default=False)
     # Non-admins (e.g. the office manager) allowed to approve or reject time off.
     can_approve_leave = models.BooleanField(default=False)
+    # Admins Peter allows to send announcements (email/text/bell) to staff.
+    can_send_announcements = models.BooleanField(default=False)
     # False until staff completes Set password (or admin seeds a password)
     password_configured = models.BooleanField(default=False)
     # Phone OTP (cleared after successful verify)
@@ -902,3 +904,63 @@ class HubRating(models.Model):
             )
         ]
         indexes = [models.Index(fields=["ratee", "period_start"])]
+
+
+class HubAnnouncement(models.Model):
+    """A message sent to chosen staff by email, text and/or the bell. Kept as a record."""
+
+    class Status(models.TextChoices):
+        SENDING = "sending", "Sending"
+        DONE = "done", "Done"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    title = models.CharField(max_length=150)
+    message = models.TextField()
+    send_email = models.BooleanField(default=False)
+    send_sms = models.BooleanField(default=False)
+    # What was picked: {"roles": [...], "areas": [...], "positions": [...], "user_ids": [...]}
+    audience = models.JSONField(default=dict, blank=True)
+    sent_by = models.ForeignKey(
+        HubUser, null=True, blank=True, on_delete=models.SET_NULL, related_name="announcements_sent"
+    )
+    sent_by_name = models.CharField(max_length=255, blank=True, default="")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.SENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    # Last time sending made progress: lets a send cut off by a restart be resent.
+    touched_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return self.title
+
+
+class HubAnnouncementRecipient(models.Model):
+    """One person an announcement went to, with how each channel went."""
+
+    class Delivery(models.TextChoices):
+        NONE = "", "Not sent this way"
+        PENDING = "pending", "Pending"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+        MISSING = "missing", "No address"
+
+    announcement = models.ForeignKey(
+        HubAnnouncement, on_delete=models.CASCADE, related_name="recipients"
+    )
+    user = models.ForeignKey(
+        HubUser, null=True, blank=True, on_delete=models.SET_NULL, related_name="announcements_received"
+    )
+    name = models.CharField(max_length=255)
+    email = models.CharField(max_length=254, blank=True, default="")
+    phone = models.CharField(max_length=64, blank=True, default="")
+    email_status = models.CharField(max_length=10, choices=Delivery.choices, blank=True, default="")
+    sms_status = models.CharField(max_length=10, choices=Delivery.choices, blank=True, default="")
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["announcement", "user"], name="hub_announcement_once_per_user")
+        ]
